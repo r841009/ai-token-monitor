@@ -1,0 +1,30 @@
+{
+  "hooks": {
+    "PreCompact": [
+      {
+        "matcher": "auto",
+        "hooks": [
+          {
+            "type": "agent",
+            "prompt": "The session context is about to be auto-compacted. Your sole task: update the file at d:\\Project\\ai-token-monitor\\CurrentProgress.md. Read the file first, then: (1) update the '最後更新' date to today's date and current version, (2) update any section that reflects work done in this session but isn't documented yet. Preserve the existing structure. Do not add speculation — only document what was actually done.",
+            "timeout": 120
+          }
+        ]
+      }
+    ]
+  },
+  "permissions": {
+    "allow": [
+      "Bash(node --test tests/**/*.test.js)",
+      "Bash(node src/server.js)",
+      "Bash(Start-Sleep -Seconds 2)",
+      "Bash(Invoke-RestMethod http://localhost:3000/api/usage)",
+      "Bash(ConvertTo-Json -Depth 8)",
+      "PowerShell(Start-Sleep -Seconds 2; \\(Invoke-RestMethod http://localhost:3000/api/usage\\).data | ConvertTo-Json -Depth 8)",
+      "PowerShell(\\(Invoke-RestMethod http://localhost:3000/api/usage\\).data[0] | Select-Object providerName, fiveHourUtilization, fiveHourResetsAt, sevenDayUtilization, sevenDayResetsAt, totalTokensToday, totalTokensThisWindow | ConvertTo-Json)",
+      "PowerShell(Get-Process -Name node -ErrorAction SilentlyContinue)",
+      "PowerShell(Stop-Process -Force)",
+      "PowerShell(Start-Process node -ArgumentList \"src/server.js\" -WorkingDirectory \"d:\\\\Project\\\\ai-token-monitor\" -NoNewWindow; Start-Sleep -Seconds 3; \\(Invoke-RestMethod http://localhost:3000/api/usage\\).data[0] | Select-Object providerName, fiveHourUtilization, sevenDayUtilization, totalTokensToday, error | ConvertTo-Json)"
+    ]
+  }
+}

@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Token Monitor — Dashboard</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500&family=Roboto:wght@400;500&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0 }
+
+  :root {
+    --bg:      #0f0f0f;
+    --surface: #1a1a1a;
+    --border:  rgba(255,255,255,0.08);
+    --text:    #e8e8e8;
+    --muted:   #888;
+    --claude:  #1D9E75;
+    --warn:    #EF9F27;
+    --danger:  #e24b4a;
+    --blue:    #378ADD;
+    --radius:  10px;
+    --font:    'Roboto', 'Noto Sans TC', sans-serif;
+  }
+
+  body { background: var(--bg); color: var(--text); font-family: var(--font); font-size: 13px; min-height: 100vh; padding: 2rem }
+
+  /* ── Header ── */
+  header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 2rem }
+  .header-left { display: flex; align-items: center; gap: 16px }
+  h1 { font-size: 22px; font-weight: 700; color: var(--muted) }
+  h1 span { color: #fff; text-shadow: 0 0 24px rgba(255,255,255,0.15) }
+  .nav-link { font-size: 11px; color: var(--muted); text-decoration: none; border: 0.5px solid var(--border); padding: 4px 12px; border-radius: 6px; transition: background 0.15s }
+  .nav-link:hover { background: rgba(255,255,255,0.06); color: var(--text) }
+
+  /* ── Period & granularity bars ── */
+  .ctrl-row { display: flex; gap: 8px; align-items: center }
+  .ctrl-row + .ctrl-row { margin-top: 8px }
+  .ctrl-row { margin-bottom: 0 }
+  .ctrl-area { margin-bottom: 1.75rem }
+  .bar-label { font-size: 10px; color: var(--muted); letter-spacing: 0.1em; text-transform: uppercase; margin-right: 4px; min-width: 28px }
+  .pill-btn { background: transparent; border: 0.5px solid var(--border); color: var(--muted); padding: 5px 16px; border-radius: 6px; cursor: pointer; font-family: var(--font); font-size: 12px; transition: all 0.15s }
+  .pill-btn.active { background: var(--claude); border-color: var(--claude); color: #fff }
+  .pill-btn:hover:not(.active) { background: rgba(255,255,255,0.06) }
+  .gran-btn { padding: 4px 13px; font-size: 11px }
+  .gran-btn.active { background: rgba(55,138,221,0.25); border-color: var(--blue); color: var(--blue) }
+
+  /* ── Charts grid ── */
+  .charts-grid { display: grid; grid-template-columns: 2fr 1fr; gap: 16px; margin-bottom: 2rem }
+  .chart-card { background: var(--surface); border: 0.5px solid var(--border); border-radius: var(--radius); padding: 1.25rem }
+  .chart-title { font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); margin-bottom: 1rem }
+  .chart-wrap { position: relative }
+
+  /* ── Top sessions table ── */
+  .section-title { font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); margin-bottom: 10px }
+  .table-wrap { background: var(--surface); border: 0.5px solid var(--border); border-radius: var(--radius); overflow: hidden }
+  .table-head { display: grid; grid-template-columns: 28px 1fr 160px 90px 90px; gap: 12px; padding: 0.6rem 1rem; border-bottom: 0.5px solid var(--border); font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted) }
+  .table-row  { display: grid; grid-template-columns: 28px 1fr 160px 90px 90px; gap: 12px; padding: 0.7rem 1rem; border-bottom: 0.5px solid var(--border); align-items: start; font-size: 12px }
+  .table-row:last-child { border-bottom: none }
+  .row-rank   { color: var(--muted); font-size: 11px }
+  .row-title  { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+  .row-prompt { font-size: 11px; color: var(--muted); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+  .row-project{ font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+  .row-tokens { text-align: right; color: var(--claude); font-weight: 500 }
+  .row-time   { text-align: right; color: var(--muted); font-size: 11px }
+  .empty-msg  { padding: 1.5rem 1rem; color: var(--muted); font-size: 12px }
+
+  #status { font-size: 11px; color: var(--muted) }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="header-left">
+    <h1>AI <span>Token Dashboard</span></h1>
+  </div>
+  <div style="display:flex;gap:12px;align-items:center">
+    <span id="status">載入中...</span>
+    <a href="/" class="nav-link">← 即時監控</a>
+  </div>
+</header>
+
+<!-- Period + granularity controls -->
+<div class="ctrl-area">
+  <div class="ctrl-row">
+    <span class="bar-label">期間</span>
+    <button class="pill-btn active" data-period="day">今日</button>
+    <button class="pill-btn" data-period="week">本週</button>
+    <button class="pill-btn" data-period="month">本月</button>
+    <button class="pill-btn" data-period="year">本年</button>
+  </div>
+  <div class="ctrl-row" id="gran-row" style="display:none">
+    <span class="bar-label">粒度</span>
+    <!-- populated by JS -->
+  </div>
+</div>
+
+<!-- Main chart + Pie -->
+<div class="charts-grid">
+  <div class="chart-card">
+    <div class="chart-title" id="main-title">今日 Sessions — Token 用量</div>
+    <div class="chart-wrap" id="main-wrap" style="height:260px"><canvas id="mainChart"></canvas></div>
+  </div>
+  <div class="chart-card">
+    <div class="chart-title">Session 占比（Top 10）</div>
+    <div class="chart-wrap" style="height:220px"><canvas id="pieChart"></canvas></div>
+  </div>
+</div>
+
+<!-- Top sessions table -->
+<p class="section-title" id="top-label">Top 10 Sessions — 今日</p>
+<div class="table-wrap">
+  <div class="table-head">
+    <span>#</span><span>標題 / 最後訊息</span><span>專案</span>
+    <span style="text-align:right">Tokens</span><span style="text-align:right">時間</span>
+  </div>
+  <div id="table-body"><div class="empty-msg">載入中...</div></div>
+</div>
+
+<script>
+const fmt     = n => n >= 1_000_000 ? (n/1_000_000).toFixed(1)+'M' : n >= 1000 ? (n/1000).toFixed(1)+'k' : String(n)
+const fmtFull = n => Number(n).toLocaleString()
+const escHtml = s => String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
+
+const PIE_COLORS = ['#1D9E75','#378ADD','#EF9F27','#e24b4a','#a78bfa','#fb7185','#34d399','#60a5fa','#fbbf24','#f87171']
+
+Chart.defaults.color       = '#888'
+Chart.defaults.borderColor = 'rgba(255,255,255,0.06)'
+Chart.defaults.font.family = "'Roboto','Noto Sans TC',sans-serif"
+Chart.defaults.font.size   = 11
+
+// ── State ─────────────────────────────────────────────────────────
+let currentPeriod = 'day'
+let currentGran   = 'session'   // session | day | week | month
+
+// per-period config: available granularities and default
+const PERIOD_CFG = {
+  day:   { label: '今日', grans: null,             default: 'session' },
+  week:  { label: '本週', grans: null,             default: 'day'     },
+  month: { label: '本月', grans: ['day','week'],   default: 'day'     },
+  year:  { label: '本年', grans: ['week','month'], default: 'week'    },
+}
+const GRAN_LABEL = { session: 'Per Session', day: 'Per Day', week: 'Per Week', month: 'Per Month' }
+
+// main-chart config per state key
+const CHART_CFG = {
+  'day-session':  { title: '今日 Sessions — Token 用量', type:'hbar', color:'#1D9E75', height: 280 },
+  'week-day':     { title: '本週每日用量',                type:'line', color:'#1D9E75', height: 220 },
+  'month-day':    { title: '本月每日用量（近 30 天）',    type:'line', color:'#1D9E75', height: 220 },
+  'month-week':   { title: '本月每週用量',                type:'bar',  color:'#378ADD', height: 220 },
+  'year-week':    { title: '本年每週用量',                type:'bar',  color:'#378ADD', height: 220 },
+  'year-month':   { title: '本年每月用量',                type:'bar',  color:'#EF9F27', height: 220 },
+}
+
+// ── Chart instances ───────────────────────────────────────────────
+let mainChart = null
+let pieChart  = null
+
+const BASE_OPTS = { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } } }
+const GRID      = { grid: { color: 'rgba(255,255,255,0.05)' }, ticks: { color: '#666' } }
+
+function initPie() {
+  pieChart = new Chart(document.getElementById('pieChart'), {
+    type: 'doughnut',
+    data: { labels: [], datasets: [{ data: [], backgroundColor: PIE_COLORS, borderWidth: 0 }] },
+    options: {
+      ...BASE_OPTS,
+      plugins: {
+        legend: { display: true, position: 'right', labels: { boxWidth: 10, padding: 8, color: '#888', font: { size: 10 } } },
+      },
+      cutout: '60%',
+    },
+  })
+}
+
+function buildMainChart(data) {
+  if (mainChart) { mainChart.destroy(); mainChart = null }
+
+  const key = `${currentPeriod}-${currentGran}`
+  const cfg = CHART_CFG[key]
+  if (!cfg) return
+
+  document.getElementById('main-title').textContent = cfg.title
+  document.getElementById('main-wrap').style.height  = cfg.height + 'px'
+
+  let labels, values
+
+  if (cfg.type === 'hbar') {
+    // today: per-session horizontal bar
+    labels = data.map(d => (d.title || '(無標題)').slice(0, 28))
+    values = data.map(d => Number(d.total_tokens))
+    mainChart = new Chart(document.getElementById('mainChart'), {
+      type: 'bar',
+      data: { labels, datasets: [{ data: values, backgroundColor: 'rgba(29,158,117,0.55)', borderRadius: 4 }] },
+      options: {
+        ...BASE_OPTS, indexAxis: 'y',
+        scales: {
+          x: { ...GRID, ticks: { ...GRID.ticks, callback: v => fmt(v) } },
+          y: { ...GRID },
+        },
+      },
+    })
+    return
+  }
+
+  // time-based charts
+  if (currentPeriod === 'week' || (currentPeriod === 'month' && currentGran === 'day')) {
+    labels = data.map(d => d.date.slice(5))
+  } else if (currentPeriod === 'month' && currentGran === 'week') {
+    labels = data.map(d => d.week_start.slice(5))
+  } else if (currentPeriod === 'year' && currentGran === 'week') {
+    labels = data.map(d => d.week_start.slice(5))
+  } else if (currentPeriod === 'year' && currentGran === 'month') {
+    labels = data.map(d => d.month_start.slice(0, 7))
+  }
+  values = data.map(d => Number(d.total_tokens))
+
+  if (cfg.type === 'line') {
+    mainChart = new Chart(document.getElementById('mainChart'), {
+      type: 'line',
+      data: { labels, datasets: [{ data: values, borderColor: cfg.color, backgroundColor: cfg.color + '18', tension: 0.3, pointRadius: 2, fill: true }] },
+      options: { ...BASE_OPTS, scales: { x: { ...GRID }, y: { ...GRID, ticks: { ...GRID.ticks, callback: v => fmt(v) } } } },
+    })
+  } else {
+    mainChart = new Chart(document.getElementById('mainChart'), {
+      type: 'bar',
+      data: { labels, datasets: [{ data: values, backgroundColor: cfg.color + '99', borderRadius: 4 }] },
+      options: { ...BASE_OPTS, scales: { x: { ...GRID }, y: { ...GRID, ticks: { ...GRID.ticks, callback: v => fmt(v) } } } },
+    })
+  }
+}
+
+// ── Data fetching ─────────────────────────────────────────────────
+async function fetchMainData() {
+  const p = currentPeriod, g = currentGran
+  if (p === 'day')                         return fetch('/api/reports/top-sessions?period=day&limit=10').then(r=>r.json()).then(r=>r.ok ? r.data : [])
+  if (p === 'week')                        return fetch('/api/reports/daily?days=7').then(r=>r.json()).then(r=>r.ok ? r.data : [])
+  if (p === 'month' && g === 'day')        return fetch('/api/reports/daily?days=30').then(r=>r.json()).then(r=>r.ok ? r.data : [])
+  if (p === 'month' && g === 'week')       return fetch('/api/reports/weekly?weeks=5').then(r=>r.json()).then(r=>r.ok ? r.data : [])
+  if (p === 'year'  && g === 'week')       return fetch('/api/reports/weekly?weeks=52').then(r=>r.json()).then(r=>r.ok ? r.data : [])
+  if (p === 'year'  && g === 'month')      return fetch('/api/reports/monthly?months=12').then(r=>r.json()).then(r=>r.ok ? r.data : [])
+  return []
+}
+
+// ── Render ────────────────────────────────────────────────────────
+function renderTopSessions(rows) {
+  const labels = { day: '今日', week: '本週', month: '本月', year: '本年' }
+  document.getElementById('top-label').textContent = `Top 10 Sessions — ${labels[currentPeriod]}`
+
+  if (rows.length) {
+    pieChart.data.labels              = rows.map(r => (r.title || '(無標題)').slice(0, 20))
+    pieChart.data.datasets[0].data    = rows.map(r => Number(r.total_tokens))
+    pieChart.update()
+  }
+
+  const body = document.getElementById('table-body')
+  if (!rows.length) {
+    body.innerHTML = `<div class="empty-msg">此期間尚無資料，請等待首次同步完成。</div>`
+    return
+  }
+  body.innerHTML = rows.map((r, i) => {
+    const t = r.last_turn
+      ? new Date(r.last_turn).toLocaleString('zh-TW', { month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit' })
+      : '—'
+    return `
+      <div class="table-row">
+        <span class="row-rank">${i + 1}</span>
+        <div>
+          <div class="row-title">${escHtml(r.title || '(無標題)')}</div>
+          <div class="row-prompt">${escHtml(r.last_prompt || '')}</div>
+        </div>
+        <span class="row-project">${escHtml(r.project_path || '')}</span>
+        <span class="row-tokens">${fmtFull(r.total_tokens)}</span>
+        <span class="row-time">${t}</span>
+      </div>`
+  }).join('')
+}
+
+// ── Granularity bar ───────────────────────────────────────────────
+function updateGranRow(period) {
+  const granRow = document.getElementById('gran-row')
+  const grans   = PERIOD_CFG[period].grans
+  if (!grans) { granRow.style.display = 'none'; return }
+
+  granRow.style.display = 'flex'
+  // keep only the label span, replace buttons
+  const label = granRow.querySelector('.bar-label')
+  granRow.innerHTML = ''
+  granRow.appendChild(label)
+
+  grans.forEach(g => {
+    const btn = document.createElement('button')
+    btn.className = 'pill-btn gran-btn' + (g === currentGran ? ' active' : '')
+    btn.dataset.gran = g
+    btn.textContent  = GRAN_LABEL[g]
+    btn.addEventListener('click', () => {
+      if (g === currentGran) return
+      currentGran = g
+      granRow.querySelectorAll('.gran-btn').forEach(b => b.classList.toggle('active', b.dataset.gran === g))
+      loadView()
+    })
+    granRow.appendChild(btn)
+  })
+}
+
+// ── Main load ─────────────────────────────────────────────────────
+async function loadView() {
+  updateGranRow(currentPeriod)
+
+  // top-sessions for table & pie (today's main chart also uses this, no double fetch)
+  const topPeriod = currentPeriod
+  const [mainData, topRes] = await Promise.all([
+    fetchMainData(),
+    fetch(`/api/reports/top-sessions?period=${topPeriod}&limit=10`).then(r => r.json()),
+  ])
+
+  buildMainChart(mainData)
+
+  if (topRes.ok) renderTopSessions(topRes.data)
+
+  document.getElementById('status').textContent =
+    '更新：' + new Date().toLocaleTimeString('zh-TW', { hour:'2-digit', minute:'2-digit', second:'2-digit' })
+}
+
+// ── Period buttons ────────────────────────────────────────────────
+document.querySelectorAll('.pill-btn[data-period]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    if (btn.dataset.period === currentPeriod) return
+    document.querySelectorAll('.pill-btn[data-period]').forEach(b => b.classList.remove('active'))
+    btn.classList.add('active')
+    currentPeriod = btn.dataset.period
+    currentGran   = PERIOD_CFG[currentPeriod].default
+    loadView()
+  })
+})
+
+// ── Boot ──────────────────────────────────────────────────────────
+initPie()
+loadView()
+setInterval(loadView, 60_000)
+</script>
+</body>
+</html>

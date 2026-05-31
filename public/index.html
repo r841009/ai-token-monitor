@@ -1,0 +1,463 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Token Monitor</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500&family=Roboto:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0 }
+
+  :root {
+    --bg:        #0f0f0f;
+    --surface:   #1a1a1a;
+    --border:    rgba(255,255,255,0.08);
+    --text:      #e8e8e8;
+    --muted:     #888;
+    --claude:    #1D9E75;
+    --codex:     #378ADD;
+    --gemini:    #EF9F27;
+    --danger:    #e24b4a;
+    --radius:    10px;
+    --font:      'Roboto', 'Noto Sans TC', sans-serif;
+  }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font);
+    font-size: 13px;
+    min-height: 100vh;
+    padding: 2rem;
+  }
+
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 2rem;
+  }
+
+  h1 { font-size: 22px; font-weight: 700; letter-spacing: 0.04em; color: var(--muted) }
+  h1 span { color: #fff; text-shadow: 0 0 24px rgba(255,255,255,0.15) }
+  h1 .version { font-size: 11px; font-weight: 400; color: var(--muted); opacity: 0.5; margin-left: 10px; vertical-align: middle }
+
+  #status {
+    font-size: 11px;
+    color: var(--muted);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .pulse {
+    width: 7px; height: 7px; border-radius: 50%;
+    background: var(--claude);
+    animation: pulse 2s infinite;
+  }
+  .pulse.error { background: var(--danger); animation: none }
+
+  @keyframes pulse {
+    0%, 100% { opacity: 1 }
+    50%       { opacity: 0.3 }
+  }
+
+  /* ── Summary cards ─────────────────────────────────── */
+  .cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 12px;
+    margin-bottom: 2rem;
+  }
+
+  .card {
+    background: var(--surface);
+    border: 0.5px solid var(--border);
+    border-radius: var(--radius);
+    padding: 1.1rem 1.25rem;
+  }
+
+  .card-label {
+    font-size: 10px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 8px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .dot { width: 6px; height: 6px; border-radius: 50%; display: inline-block }
+  .dot-claude  { background: var(--claude) }
+  .dot-codex   { background: var(--codex) }
+  .dot-gemini  { background: var(--gemini) }
+  .dot-total   { background: var(--muted) }
+
+  .card-value { font-size: 24px; font-weight: 500; margin-bottom: 4px }
+  .card-sub   { font-size: 11px; color: var(--muted) }
+
+  .card-bar-wrap { height: 3px; background: rgba(255,255,255,0.07); border-radius: 2px; overflow: hidden; margin-top: 10px }
+  .card-bar-fill { height: 100%; border-radius: 2px; transition: width 0.8s ease, background 0.4s ease }
+
+  /* ── Provider rows ─────────────────────────────────── */
+  .section-title {
+    font-size: 10px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 10px;
+  }
+
+  .providers { display: flex; flex-direction: column; gap: 8px; margin-bottom: 2rem }
+
+  .provider {
+    background: var(--surface);
+    border: 0.5px solid var(--border);
+    border-radius: var(--radius);
+    padding: 0.9rem 1.1rem;
+    display: grid;
+    grid-template-columns: auto 1fr auto auto;
+    align-items: center;
+    gap: 12px;
+    transition: opacity 0.3s;
+  }
+
+  .provider.inactive { opacity: 0.45 }
+
+  .provider-info { min-width: 0 }
+  .provider-name {
+    font-size: 13px;
+    font-weight: 500;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 3px;
+  }
+
+  .badge {
+    font-size: 9px;
+    padding: 2px 7px;
+    border-radius: 99px;
+    letter-spacing: 0.05em;
+  }
+
+  .badge-on  { background: rgba(29,158,117,0.15); color: var(--claude) }
+  .badge-off { background: rgba(255,255,255,0.06); color: var(--muted) }
+
+  .provider-path { font-size: 10px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+
+  .bar-wrap { width: 100px; height: 4px; background: rgba(255,255,255,0.07); border-radius: 2px; overflow: hidden }
+  .bar-fill { height: 100%; border-radius: 2px; transition: width 0.8s ease }
+  .fill-claude { background: var(--claude) }
+  .fill-codex  { background: var(--codex) }
+  .fill-gemini { background: var(--gemini) }
+
+  .provider-right { text-align: right; min-width: 80px }
+  .provider-tokens { font-size: 13px; font-weight: 500 }
+  .provider-reset  { font-size: 10px; color: var(--muted); margin-top: 2px }
+
+  /* ── Session log ───────────────────────────────────── */
+  .log-wrap {
+    background: var(--surface);
+    border: 0.5px solid var(--border);
+    border-radius: var(--radius);
+    overflow: hidden;
+  }
+
+  .log-head {
+    padding: 0.6rem 1rem;
+    border-bottom: 0.5px solid var(--border);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 10px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  #refresh-btn {
+    background: transparent;
+    border: 0.5px solid var(--border);
+    color: var(--muted);
+    padding: 3px 10px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-family: var(--font);
+    font-size: 11px;
+    transition: background 0.15s;
+  }
+  #refresh-btn:hover { background: rgba(255,255,255,0.06) }
+
+  .log-row {
+    padding: 0.55rem 1rem;
+    border-bottom: 0.5px solid var(--border);
+    display: grid;
+    grid-template-columns: 45px 80px 1fr 70px;
+    gap: 12px;
+    align-items: center;
+    font-size: 11px;
+  }
+  .log-row:last-child { border-bottom: none }
+
+  .log-time     { color: var(--muted) }
+  .log-provider { }
+  .log-msg      { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+  .log-tokens   { text-align: right; color: var(--text) }
+
+  .color-claude { color: var(--claude) }
+  .color-codex  { color: var(--codex) }
+  .color-gemini { color: var(--gemini) }
+
+  #error-banner {
+    display: none;
+    background: rgba(226,75,74,0.12);
+    border: 0.5px solid rgba(226,75,74,0.3);
+    border-radius: var(--radius);
+    padding: 0.75rem 1rem;
+    margin-bottom: 1.5rem;
+    font-size: 12px;
+    color: var(--danger);
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>AI <span>Token Monitor</span><span class="version" id="app-version"></span></h1>
+  <div style="display:flex;align-items:center;gap:12px">
+  <a href="/dashboard.html" style="font-size:11px;color:var(--muted);text-decoration:none;border:0.5px solid var(--border);padding:4px 12px;border-radius:6px">報表 →</a>
+  <div id="status">
+    <span class="pulse" id="pulse"></span>
+    <span id="status-text">連線中...</span>
+  </div>
+  </div>
+</header>
+
+<div id="error-banner"></div>
+
+<div class="cards">
+  <div class="card">
+    <div class="card-label"><span class="dot dot-claude"></span>claude · 5h 視窗</div>
+    <div class="card-value" id="c-util">—</div>
+    <div class="card-sub" id="c-util-sub">讀取中</div>
+    <div class="card-bar-wrap"><div class="card-bar-fill" id="c-util-bar" style="width:0%;background:var(--claude)"></div></div>
+  </div>
+  <div class="card">
+    <div class="card-label"><span class="dot dot-claude"></span>claude · 7 天</div>
+    <div class="card-value" id="c-7d-util">—</div>
+    <div class="card-sub" id="c-7d-sub">讀取中</div>
+    <div class="card-bar-wrap"><div class="card-bar-fill" id="c-7d-bar" style="width:0%;background:var(--claude)"></div></div>
+  </div>
+  <div class="card">
+    <div class="card-label"><span class="dot dot-codex"></span>codex cli</div>
+    <div class="card-value" id="x-today" style="color:var(--muted)">未安裝</div>
+    <div class="card-sub">偵測到 ~/.codex 不存在</div>
+  </div>
+  <div class="card">
+    <div class="card-label"><span class="dot dot-gemini"></span>gemini cli</div>
+    <div class="card-value" id="g-today" style="color:var(--muted)">未安裝</div>
+    <div class="card-sub">偵測到 ~/.gemini 不存在</div>
+  </div>
+  <div class="card">
+    <div class="card-label"><span class="dot dot-total"></span>今日總計</div>
+    <div class="card-value" id="total-today">—</div>
+    <div class="card-sub" id="total-sub">所有 provider</div>
+  </div>
+</div>
+
+<p class="section-title">Provider 狀態</p>
+<div class="providers" id="providers"></div>
+
+<p class="section-title">今日 Sessions</p>
+<div class="log-wrap">
+  <div class="log-head">
+    <span>session log</span>
+    <button id="refresh-btn" onclick="fetchUsage()">↻ 重新掃描</button>
+  </div>
+  <div id="log-body"></div>
+</div>
+
+<script>
+const VERSION = '0.3.0.0'
+document.getElementById('app-version').textContent = `v${VERSION}`
+
+const fmt = n => n >= 1000 ? (n / 1000).toFixed(1) + 'k' : String(n)
+const fmtFull = n => n.toLocaleString()
+
+const PROVIDER_META = {
+  'Claude Code': { key: 'claude', colorClass: 'color-claude', fillClass: 'fill-claude', dotClass: 'dot-claude', path: '~/.claude/projects/*/*.jsonl' },
+  'Codex CLI':   { key: 'codex',  colorClass: 'color-codex',  fillClass: 'fill-codex',  dotClass: 'dot-codex',  path: '~/.codex/*.jsonl' },
+  'Gemini CLI':  { key: 'gemini', colorClass: 'color-gemini', fillClass: 'fill-gemini', dotClass: 'dot-gemini', path: '~/.gemini/' },
+}
+
+function utilColor(pct) {
+  if (pct >= 80) return 'var(--danger)'
+  if (pct >= 60) return 'var(--gemini)'
+  return 'var(--claude)'
+}
+
+function msToCountdown(ms) {
+  if (ms <= 0) return '已重置'
+  const h = Math.floor(ms / 3600000)
+  const m = Math.floor((ms % 3600000) / 60000)
+  return h > 0 ? `${h}h ${m}m 後重置` : `${m}m 後重置`
+}
+
+function msToCountdown7d(ms) {
+  if (ms <= 0) return '已重置'
+  const d = Math.floor(ms / 86400000)
+  const h = Math.floor((ms % 86400000) / 3600000)
+  return d > 0 ? `${d}d ${h}h 後重置` : msToCountdown(ms)
+}
+
+function renderProviders(data) {
+  const el = document.getElementById('providers')
+  el.innerHTML = data.map(p => {
+    const meta = PROVIDER_META[p.providerName] ?? { key: 'total', colorClass: '', fillClass: '', dotClass: 'dot-total', path: '' }
+    const pct = p.fiveHourUtilization != null
+      ? Math.round(p.fiveHourUtilization)
+      : p.limitTokens > 0 ? Math.min(100, Math.round((p.totalTokensThisWindow / p.limitTokens) * 100)) : 0
+    const resetTime = p.fiveHourResetsAt ?? p.resetTime
+    const resetMs = resetTime ? new Date(resetTime) - Date.now() : 0
+    const active = p.isInstalled
+
+    return `
+      <div class="provider ${active ? '' : 'inactive'}">
+        <span class="dot ${meta.dotClass}"></span>
+        <div class="provider-info">
+          <div class="provider-name">
+            ${p.providerName}
+            <span class="badge ${active ? 'badge-on' : 'badge-off'}">${active ? '已安裝' : '未安裝'}</span>
+            ${p.error ? `<span class="badge" style="background:rgba(226,75,74,0.15);color:var(--danger)">錯誤</span>` : ''}
+          </div>
+          <div class="provider-path">${meta.path}</div>
+        </div>
+        <div class="bar-wrap">
+          <div class="bar-fill ${meta.fillClass}" style="width:${active ? pct : 0}%"></div>
+        </div>
+        <div class="provider-right">
+          <div class="provider-tokens ${meta.colorClass}">${active ? fmt(p.totalTokensThisWindow) + ' tok' : '—'}</div>
+          <div class="provider-reset">${active ? msToCountdown(resetMs) : '安裝後自動啟用'}</div>
+        </div>
+      </div>`
+  }).join('')
+}
+
+function renderCards(data) {
+  const claude = data.find(p => p.providerName === 'Claude Code')
+  const codex  = data.find(p => p.providerName === 'Codex CLI')
+  const gemini = data.find(p => p.providerName === 'Gemini CLI')
+  const total  = data.reduce((s, p) => s + p.totalTokensToday, 0)
+
+  if (claude?.isInstalled) {
+    // 5h window
+    if (claude.fiveHourUtilization != null) {
+      const pct  = claude.fiveHourUtilization
+      const col  = utilColor(pct)
+      const resetMs = claude.fiveHourResetsAt ? new Date(claude.fiveHourResetsAt) - Date.now() : 0
+      const tokUsed  = claude.totalTokensThisWindow
+      const estLimit = claude.estimatedWindowLimit
+
+      document.getElementById('c-util').textContent     = pct.toFixed(1) + '%'
+      document.getElementById('c-util').style.color     = col
+      document.getElementById('c-util-sub').textContent =
+        fmt(tokUsed) + ' tok 已用' +
+        (estLimit ? ' / ~' + fmt(estLimit) + ' tok (估算)' : '') +
+        ' · ' + msToCountdown(resetMs)
+      document.getElementById('c-util-bar').style.width      = Math.round(pct) + '%'
+      document.getElementById('c-util-bar').style.background = col
+    } else {
+      const resetMs = claude.resetTime ? new Date(claude.resetTime) - Date.now() : 0
+      document.getElementById('c-util').textContent     = fmt(claude.totalTokensThisWindow) + ' tok'
+      document.getElementById('c-util').style.color     = 'var(--claude)'
+      document.getElementById('c-util-sub').textContent = '5h 視窗 · ' + msToCountdown(resetMs)
+    }
+
+    // 7-day window
+    if (claude.sevenDayUtilization != null) {
+      const pct7 = claude.sevenDayUtilization
+      const col7 = utilColor(pct7)
+      const reset7Ms = claude.sevenDayResetsAt ? new Date(claude.sevenDayResetsAt) - Date.now() : 0
+      document.getElementById('c-7d-util').textContent     = pct7.toFixed(1) + '%'
+      document.getElementById('c-7d-util').style.color     = col7
+      document.getElementById('c-7d-sub').textContent      = msToCountdown7d(reset7Ms)
+      document.getElementById('c-7d-bar').style.width      = Math.round(pct7) + '%'
+      document.getElementById('c-7d-bar').style.background = col7
+    }
+  }
+
+  if (codex?.isInstalled) {
+    document.getElementById('x-today').textContent    = fmt(codex.totalTokensToday) + ' tok'
+    document.getElementById('x-today').style.color    = ''
+  }
+
+  if (gemini?.isInstalled) {
+    document.getElementById('g-today').textContent    = fmt(gemini.totalTokensToday) + ' tok'
+    document.getElementById('g-today').style.color    = ''
+  }
+
+  document.getElementById('total-today').textContent = fmt(total) + ' tok'
+}
+
+function renderLog(data) {
+  const sessions = data.flatMap(p => {
+    const meta = PROVIDER_META[p.providerName] ?? {}
+    return (p.sessions ?? []).map(s => ({ ...s, providerName: p.providerName, colorClass: meta.colorClass ?? '' }))
+  }).sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp)).slice(0, 20)
+
+  const logBody = document.getElementById('log-body')
+
+  if (sessions.length === 0) {
+    logBody.innerHTML = `<div class="log-row" style="color:var(--muted);grid-template-columns:1fr">今日尚無 session 記錄</div>`
+    return
+  }
+
+  logBody.innerHTML = sessions.map(s => {
+    const t = new Date(s.timestamp)
+    const time = t.toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' })
+    return `
+      <div class="log-row">
+        <span class="log-time">${time}</span>
+        <span class="log-provider ${s.colorClass}">${s.providerName.split(' ')[0].toLowerCase()}</span>
+        <span class="log-msg">${s.projectPath ?? ''}</span>
+        <span class="log-tokens">${fmtFull(s.totalTokens)}</span>
+      </div>`
+  }).join('')
+}
+
+async function fetchUsage() {
+  const pulse = document.getElementById('pulse')
+  const statusText = document.getElementById('status-text')
+  const errorBanner = document.getElementById('error-banner')
+
+  try {
+    const res = await fetch('/api/usage')
+    if (!res.ok) throw new Error(`HTTP ${res.status}`)
+    const json = await res.json()
+
+    renderCards(json.data)
+    renderProviders(json.data)
+    renderLog(json.data)
+
+    pulse.className = 'pulse'
+    errorBanner.style.display = 'none'
+    const t = new Date(json.scannedAt)
+    statusText.textContent = '最後掃描：' + t.toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+  } catch (err) {
+    pulse.className = 'pulse error'
+    statusText.textContent = '連線失敗'
+    errorBanner.style.display = 'block'
+    errorBanner.textContent = '無法取得資料：' + err.message
+  }
+}
+
+// 初始載入 + 每 30 秒自動更新
+fetchUsage()
+setInterval(fetchUsage, 30000)
+</script>
+</body>
+</html>
